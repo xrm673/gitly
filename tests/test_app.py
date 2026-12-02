@@ -297,11 +297,11 @@ async def test_arrows_move_between_map_and_menu(repo):
 
 
 async def test_tab_takes_next_step_from_anywhere(repo):
-    (repo / "a.txt").write_text("edited\n")  # unsaved work: the next step is to save it
+    (repo / "a.txt").write_text("edited\n")  # unsaved work on main: the next step is a branch for it
     app = Gitly(str(repo))
     async with app.run_test(size=(120, 40)) as pilot:
         await _open_map(pilot)
-        assert app.suggestion.kind == "save" and app.query_one("#next-key").display
+        assert app.suggestion.kind == "new_branch" and app.query_one("#next-key").display
         await pilot.press("tab")
         dialog = await wait_for(pilot, AskTextScreen)
         await pilot.press("tab")  # inside a dialog, Tab only moves focus
@@ -697,13 +697,14 @@ def menu_ids(app):
 async def test_home_starts_on_the_next_step(repo):
     from gitly.app import BranchMap
 
+    sh(repo, "switch", "-qc", "work")  # off the main branch, where changes are saved
     (repo / "a.txt").write_text("edited\n")
     app = Gitly(str(repo))
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         assert "Save your work" in text_of(app, "#next-title") and "1 file" in text_of(app, "#next-reason")
         assert app.query_one("#menu").highlighted_option.id == "next"
-        assert "◉╌╌◌" in str(app.query_one(BranchMap).query_one("#map").render())  # drawn on the map too
+        assert "╰╌╌◌" in str(app.query_one(BranchMap).query_one("#map").render())  # drawn on the map too
         await pilot.press("enter")
         await wait_for(pilot, AskTextScreen)
         await pilot.press(*"typo", "enter")
@@ -712,9 +713,9 @@ async def test_home_starts_on_the_next_step(repo):
         await app.workers.wait_for_complete()
         await pilot.pause()
         # Saved: the suggestion moves on, and so does the cursor.
-        assert "Connect to GitHub" in text_of(app, "#next-title")
+        assert "Combine work into main" in text_of(app, "#next-title")
         assert app.query_one("#menu").highlighted_option.id == "next"
-        assert "◌" not in str(app.query_one(BranchMap).query_one("#map").render())
+        assert "╰╌╌◌" not in str(app.query_one(BranchMap).query_one("#map").render())
     assert sh(repo, "log", "-1", "--format=%s").strip() == "typo"
 
 
@@ -738,6 +739,7 @@ async def test_skip_suggestion(repo, tmp_path, monkeypatch):
     from gitly.app import BranchMap
 
     monkeypatch.setenv("GITLY_LOG_DIR", str(tmp_path / "logs"))
+    sh(repo, "switch", "-qc", "work")  # off the main branch, where changes are saved
     (repo / "a.txt").write_text("edited\n")
     app = Gitly(str(repo), participant="P09")
     async with app.run_test(size=(120, 40)) as pilot:
@@ -795,6 +797,7 @@ async def test_ai_splits_unrelated_changes(repo, monkeypatch):
     calls = ai_on(monkeypatch, lambda s, base: suggest.Suggestion(
         "split_save", "Save as 2 separate saves", "Two unrelated things changed.", source="ai",
         groups=[suggest.SaveGroup("Fix a", ["a.txt"]), suggest.SaveGroup("Add payments", ["pay.py"])]))
+    sh(repo, "switch", "-qc", "work")  # off the main branch, where changes are saved
     (repo / "a.txt").write_text("edited\n")
     (repo / "pay.py").write_text("x")
     app = Gitly(str(repo))
@@ -802,7 +805,7 @@ async def test_ai_splits_unrelated_changes(repo, monkeypatch):
         await app.workers.wait_for_complete()
         await pilot.pause()
         assert "Save as 2 separate saves" in text_of(app, "#next-title")
-        assert "◉╌╌◌╌╌◌" in str(app.query_one(BranchMap).query_one("#map").render())
+        assert "╌╌◌╌╌◌" in str(app.query_one(BranchMap).query_one("#map").render())
         app.refresh_state(keep_highlight=True)
         await app.workers.wait_for_complete()
         assert calls == ["save"]  # same files, same answer: the AI isn't asked again
@@ -884,6 +887,7 @@ async def test_ai_trouble_stays_out_of_the_way(repo, monkeypatch):
     from gitly import ai
 
     calls = ai_on(monkeypatch, ai.AIUnavailable("Couldn't reach the AI service."))
+    sh(repo, "switch", "-qc", "work")  # off the main branch, where changes are saved
     (repo / "a.txt").write_text("edited\n")
     app = Gitly(str(repo))
     app.AI_GAP = 0
@@ -903,6 +907,7 @@ async def test_ai_waits_for_files_to_settle(repo, monkeypatch):
 
     calls = ai_on(monkeypatch, lambda s, base: suggest.Suggestion(
         "save", "Save your work: “x”", "One change.", source="ai", message="x"))
+    sh(repo, "switch", "-qc", "work")  # off the main branch, where changes are saved
     app = Gitly(str(repo))  # clean, local only: nothing for the AI to weigh in on
     app.AI_GAP = 0
     async with app.run_test(size=(120, 40)) as pilot:

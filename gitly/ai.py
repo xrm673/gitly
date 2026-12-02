@@ -130,13 +130,13 @@ Set `groups`: each has a `message` and its `files`; every changed file appears i
 exactly one group, with the path exactly as listed in repo_state. Order the \
 groups so each save works by itself. Don't split work that belongs together \
 (code and its tests, a feature and its docs). When unsure, use save.
-- new_branch: the user is on the main branch and the changes are the start of \
-something bigger or experimental that shouldn't land there half-done; or they're \
-on a branch whose name is clearly about something else (then gitly starts the new \
-branch from the main branch, so this branch's saves don't come along). Set `branch` to a name: \
-lowercase words joined by dashes, at most 40 characters, following the prefixes \
-other branches use (if any). Small fixes and finished changes on the main branch \
-are fine as a plain save: most solo projects never need this.
+- new_branch: the changes belong on a branch of their own. On the main branch \
+this is always the step, however small the change: nothing is saved straight onto \
+it. On another branch, pick it only when the branch's name is clearly about \
+something else (then gitly starts the new branch from the main branch, so this \
+branch's saves don't come along). Set `branch` to a name that says what the \
+changes do: lowercase words joined by dashes, at most 40 characters, following \
+the prefixes other branches use (if any).
 - combine: the work on this branch looks complete, so it's time to bring it into \
 the main branch.
 - nothing: the branch is saved but looks unfinished (saves labelled wip, a \

@@ -1,9 +1,10 @@
 """The next step: one suggestion at a time, like autocomplete for git.
 
 rules() works out the obvious next step from the repo state alone: instant,
-no API key. When a key is set, from_ai() lets the AI read the unsaved changes
-and refine it: write the description ahead of time, split unrelated changes
-into separate saves, start a branch for work that doesn't belong here, or say
+no API key. Changes on the main branch always get a branch of their own first.
+When a key is set, from_ai() lets the AI read the unsaved changes and refine
+it: write the description ahead of time, split unrelated changes into separate
+saves, name the branch, start one for work that doesn't belong here, or say
 whether a branch looks finished.
 
 The AI never writes git commands here. It picks one action from a short list
@@ -89,6 +90,10 @@ def rules(s: RepoState | None, g: Graph | None) -> Suggestion:
             return Suggestion("save", "Make your first save",
                               f"{_files(n)} in this folder {'is' if n == 1 else 'are'}n't saved yet. "
                               "A save is a snapshot you can always come back to.")
+        if g and g.trunk and s.branch == g.trunk:
+            return Suggestion("new_branch", "Start a branch for this",
+                              f"You changed {_files(n)} on {g.trunk}. Work on a branch of its own "
+                              f"keeps {g.trunk} clean; combine it when it's done.")
         return Suggestion("save", "Save your work",
                           f"You changed {_files(n)} since your last save.")
     if s.head_sha is None:
@@ -130,7 +135,7 @@ def ghost(sg: Suggestion, s: RepoState | None) -> Ghost | None:
     if sg.kind == "split_save":
         return Ghost(saves=len(sg.groups))
     if sg.kind == "new_branch":
-        return Ghost(branch=sg.branch, saves=1 if s.dirty else 0, fork=sg.target or None)
+        return Ghost(branch=sg.branch or "+ new branch", saves=1 if s.dirty else 0, fork=sg.target or None)
     if sg.kind == "merge":
         return Ghost(merge=(sg.branch, sg.target))
     if sg.kind == "upload" and s.branch:
@@ -162,6 +167,8 @@ def allowed(s: RepoState | None, base: Suggestion) -> list[str]:
         if s.head_sha and s.branch:
             out.append("new_branch")
         return out
+    if base.kind == "new_branch":  # on the main branch: the AI only names the branch
+        return ["new_branch"]
     if base.kind == "merge":
         return ["combine", "nothing"]
     return []
@@ -211,7 +218,7 @@ def from_ai(s: RepoState, g: Graph | None, base: Suggestion) -> tuple[Suggestion
     doesn't match, a bad branch name) falls back to `base`.
     """
     actions = allowed(s, base)
-    out, tel = ai.suggest_next(s, _facts(s, g, base, actions), with_changes=base.kind == "save")
+    out, tel = ai.suggest_next(s, _facts(s, g, base, actions), with_changes=base.kind in ("save", "new_branch"))
     sg = _checked(out, s, base, actions, g)
     tel.update(action=out.action, used=sg is not base, step=sg.kind)
     return sg, tel
