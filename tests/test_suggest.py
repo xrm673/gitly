@@ -23,6 +23,7 @@ def test_not_a_repo(tmp_path):
 
 def test_unsaved_changes_come_first(remote_pair):
     repo, _ = remote_pair
+    sh(repo, "switch", "-qc", "work")
     commit(repo, "not uploaded")
     (repo / "a.txt").write_text("edited\n")
     s, g = look(repo)
@@ -105,13 +106,31 @@ def test_signature_follows_edits(repo):
     assert len({before, edited, suggest.signature(git.state(repo))}) == 3
 
 
+def test_changes_on_main_get_a_branch_first(repo):
+    (repo / "a.txt").write_text("a one-line fix\n")
+    s, g = look(repo)
+    sg = suggest.rules(s, g)
+    assert (sg.kind, sg.branch, sg.target) == ("new_branch", "", "") and "main" in sg.reason
+    assert suggest.ghost(sg, s) == graph.Ghost(branch="+ new branch", saves=1)
+    assert suggest.allowed(s, sg) == ["new_branch"]  # the AI may only name it
+
+
+def test_first_save_still_goes_on_main(tmp_path):
+    sh(tmp_path, "init", "-qb", "main")
+    (tmp_path / "a.txt").write_text("x")
+    s = git.state(tmp_path)
+    assert suggest.rules(s, graph.build(s)).kind == "save"
+
+
 # ---- what the AI may change
 
 def pick(**kw):
     return ai.NextStep(**{"action": "save", "reason": "Because.", "message": "", "groups": [], "branch": "", **kw})
 
 
-def dirty(repo):
+def dirty(repo, branch="work"):
+    if branch:
+        sh(repo, "switch", "-qc", branch)
     (repo / "a.txt").write_text("edited\n")
     (repo / "pay.py").write_text("x")
     (repo / "docs.md").write_text("x")
@@ -151,7 +170,7 @@ def test_ai_cannot_step_outside_the_list(repo):
 
 
 def test_ai_branch_name_is_tidied_and_must_be_new(repo):
-    s, base, actions_ = dirty(repo)
+    s, base, actions_ = dirty(repo, branch=None)
     sg = suggest._checked(pick(action="new_branch", branch="Payments Page!"), s, base, actions_)
     assert (sg.kind, sg.branch) == ("new_branch", "payments-page")
     assert suggest.ghost(sg, s) == graph.Ghost(branch="payments-page", saves=1)
@@ -175,7 +194,7 @@ def test_ai_branch_off_a_feature_branch_starts_from_main(repo):
 
 
 def test_ai_branch_on_main_starts_here(repo):
-    s, base, actions_ = dirty(repo)
+    s, base, actions_ = dirty(repo, branch=None)
     sg = suggest._checked(pick(action="new_branch", branch="payments"), s, base, actions_, graph.build(s))
     assert sg.target == ""
 
@@ -206,6 +225,21 @@ def test_from_ai_sends_branch_work_and_the_allowed_list(repo, monkeypatch):
     sg, tel = suggest.from_ai(s, g, suggest.rules(s, g))
     assert "login form" in seen["facts"] and "combine, nothing" in seen["facts"] and not seen["with_changes"]
     assert sg.reason == "The login form is complete." and tel["used"] and tel["step"] == "merge"
+
+
+def test_from_ai_names_the_branch_from_the_changes(repo, monkeypatch):
+    (repo / "pay.py").write_text("x")
+    s, g = look(repo)
+    seen = {}
+
+    def fake(s, facts, with_changes):
+        seen.update(facts=facts, with_changes=with_changes)
+        return pick(action="new_branch", branch="add-payments", reason="New payments code."), {"model": "m"}
+
+    monkeypatch.setattr(ai, "suggest_next", fake)
+    sg, _ = suggest.from_ai(s, g, suggest.rules(s, g))
+    assert seen["with_changes"] and "<allowed_actions>\nnew_branch\n" in seen["facts"]
+    assert (sg.kind, sg.branch, sg.target, sg.source) == ("new_branch", "add-payments", "", "ai")
 
 
 def test_split_save_plan_saves_everything(repo):
